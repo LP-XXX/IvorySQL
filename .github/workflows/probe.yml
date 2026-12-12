@@ -102,6 +102,19 @@ jobs:
         explain (costs off) select id from ltz_probe where a >= '2024-01-02 00:00:00'::timestamp with local time zone order by id;
         select id from ltz_probe where a >= '2024-01-02 00:00:00'::timestamp with local time zone order by id;
         drop index probe_idx;
+        create temp table vs_probe (a text, b text);
+        alter table vs_probe alter column b set storage external;
+        insert into vs_probe select repeat('你好',10000),repeat('你好',10000);
+        select a=b,pg_column_toast_chunk_id(a) is not null,pg_column_compression(a),pg_column_toast_chunk_id(b) is not null,pg_column_compression(b) is null,vsize(a),lengthb(a),vsize(b),lengthb(b) from vs_probe;
         SQL
         pg_ctl -D /tmp/iv stop
-        make -s oracle-check-tests TESTS=ora_to_char_number
+    - if: success()
+      run: make -s oracle-check-tests TESTS=ora_to_char_number
+    - if: always()
+      run: make -s -C contrib/ora_btree_gin oracle-check ORA_REGRESS="init timestampltz"
+    - if: always()
+      run: make -s -C contrib/ora_btree_gist oracle-check ORA_REGRESS="init timestampltz"
+    - if: always()
+      run: make -s -C contrib/ivorysql_ora oracle-check ORA_REGRESS=ora_vsize
+    - if: failure()
+      run: find . -name '*.diffs' -exec head -80 {} \;
