@@ -1,0 +1,41 @@
+name: Ivory regression probe
+on:
+  push:
+    branches: [probe-regexp-limit]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq flex bison uuid-dev libreadline-dev libicu-dev
+        ./configure --prefix="$PWD/inst" --with-uuid=e2fs CFLAGS="-O0" >configure.log || { tail configure.log; exit 1; }
+        make -sj4
+        make -s install
+    - run: |
+        export PATH="$PWD/inst/bin:$PATH"
+        initdb -D /tmp/iv -m oracle -E UTF8
+        pg_ctl -D /tmp/iv -l /tmp/iv.log start || { cat /tmp/iv.log; exit 1; }
+        psql -Xat -a -p 1521 postgres <<'SQL'
+        show ivorysql.compatible_mode;
+        show server_encoding;
+        select sys.regexp_like(repeat('a',512)::varchar2,repeat('a',512)::varchar2);
+        select sys.regexp_like(repeat('a',513)::varchar2,repeat('a',513)::varchar2);
+        select sys.regexp_count('a'::varchar2,repeat('a',513)::varchar2);
+        select sys.regexp_instr('a'::varchar2,repeat('a',513)::varchar2);
+        select sys.regexp_substr('a'::varchar2,repeat('a',513)::varchar2) is null;
+        select sys.regexp_replace('a'::varchar2,repeat('a',513)::varchar2,'b'::varchar2);
+        select sys.regexp_like('a'::varchar2,repeat('中',171)::varchar2);
+        set ivorysql.compatible_mode=pg;
+        select pg_catalog.regexp_like(repeat('a',513),repeat('a',513));
+        SQL
+        pg_ctl -D /tmp/iv stop
+    - run: make -s -C contrib/ivorysql_ora oracle-check ORA_REGRESS="ora_character_datatype_functions ora_regexp_like ora_regexp_instr"
+    - if: failure()
+      run: find . -name '*.diffs' -exec head -100 {} \;
