@@ -1,7 +1,7 @@
 name: Ivory regression probe
 on:
   push:
-    branches: [probe-regexp-limit]
+    branches: [red-ora-regexp-limit]
 permissions:
   contents: read
 jobs:
