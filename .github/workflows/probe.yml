@@ -13,6 +13,8 @@ jobs:
       with:
         persist-credentials: false
     - run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq flex bison uuid-dev libreadline-dev libicu-dev
         ./configure --prefix="$PWD/inst" --with-uuid=e2fs CFLAGS="-O0" >configure.log || { tail configure.log; exit 1; }
         make -sj4
         make -s install
@@ -25,6 +27,81 @@ jobs:
         select x, quote_literal(to_char(x,'9.99')),quote_literal(to_char(x,'FM9.99')) from (values ('9.994'::numeric),('-9.994'::numeric),('9.995'::numeric),('-9.995'::numeric)) t(x);
         set ivorysql.compatible_mode=pg;
         select x, quote_literal(to_char(x,'9.99')),quote_literal(to_char(x,'FM9.99')) from (values ('9.994'::numeric),('-9.994'::numeric),('9.995'::numeric),('-9.995'::numeric)) t(x);
+        set ivorysql.compatible_mode=oracle;
+        set nls_timestamp_format='YYYY-MM-DD HH24:MI:SS.FF9';
+        set time zone 'UTC';
+        create temp table ltz_probe(id int, a timestamp with local time zone);
+        insert into ltz_probe values (1,'2024-01-01 15:59:59'),(2,'2024-01-01 16:00:00'),(3,'2024-01-01 16:00:01'),(4,'2024-01-01 16:00:00');
+        create extension ora_btree_gin;
+        create index probe_idx on ltz_probe using gin(a);
+        set time zone 'UTC';
+        select id,a from ltz_probe order by id;
+        set enable_seqscan=on;
+        set enable_indexscan=off;
+        set enable_bitmapscan=off;
+        explain (costs off) select id from ltz_probe where a = '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a = '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        explain (costs off) select id from ltz_probe where a >= '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a >= '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        set enable_seqscan=off;
+        set enable_indexscan=on;
+        set enable_bitmapscan=on;
+        explain (costs off) select id from ltz_probe where a = '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a = '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        explain (costs off) select id from ltz_probe where a >= '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a >= '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        set time zone 'Asia/Shanghai';
+        select id,a from ltz_probe order by id;
+        set enable_seqscan=on;
+        set enable_indexscan=off;
+        set enable_bitmapscan=off;
+        explain (costs off) select id from ltz_probe where a = '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a = '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        explain (costs off) select id from ltz_probe where a >= '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a >= '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        set enable_seqscan=off;
+        set enable_indexscan=on;
+        set enable_bitmapscan=on;
+        explain (costs off) select id from ltz_probe where a = '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a = '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        explain (costs off) select id from ltz_probe where a >= '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a >= '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        drop index probe_idx;
+        create extension ora_btree_gist;
+        create index probe_idx on ltz_probe using gist(a);
+        set time zone 'UTC';
+        select id,a from ltz_probe order by id;
+        set enable_seqscan=on;
+        set enable_indexscan=off;
+        set enable_bitmapscan=off;
+        explain (costs off) select id from ltz_probe where a = '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a = '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        explain (costs off) select id from ltz_probe where a >= '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a >= '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        set enable_seqscan=off;
+        set enable_indexscan=on;
+        set enable_bitmapscan=on;
+        explain (costs off) select id from ltz_probe where a = '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a = '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        explain (costs off) select id from ltz_probe where a >= '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a >= '2024-01-01 16:00:00'::timestamp with local time zone order by id;
+        set time zone 'Asia/Shanghai';
+        select id,a from ltz_probe order by id;
+        set enable_seqscan=on;
+        set enable_indexscan=off;
+        set enable_bitmapscan=off;
+        explain (costs off) select id from ltz_probe where a = '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a = '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        explain (costs off) select id from ltz_probe where a >= '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a >= '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        set enable_seqscan=off;
+        set enable_indexscan=on;
+        set enable_bitmapscan=on;
+        explain (costs off) select id from ltz_probe where a = '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a = '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        explain (costs off) select id from ltz_probe where a >= '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        select id from ltz_probe where a >= '2024-01-02 00:00:00'::timestamp with local time zone order by id;
+        drop index probe_idx;
         SQL
         pg_ctl -D /tmp/iv stop
         make -s oracle-check-tests TESTS=ora_to_char_number
