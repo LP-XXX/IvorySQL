@@ -1,0 +1,27 @@
+name: Ivory partition and object checks
+on:
+  push:
+    branches: [iv-verify-*]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq flex bison uuid-dev libreadline-dev libicu-dev
+        ./configure --prefix="$PWD/inst" --with-uuid=e2fs CFLAGS="-O0" >configure.log
+        make -sj4 >compile.log 2>&1 || { tail -80 compile.log; exit 1; }
+        make -s install
+        make -s -C contrib/amcheck install
+        make -s -C src/tools/pg_bsd_indent
+        echo "$PWD/inst/bin" >> "$GITHUB_PATH"
+    - name: Baseline with regression cases
+      run: |
+        make -s -j4 oracle-check-tests TESTS="test_setup create_type alter_index partition_split partition_merge" >reg.log 2>&1 || { cat reg.log; cat src/oracle_test/regress/regression.diffs; exit 1; }
+
