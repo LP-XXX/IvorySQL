@@ -1,0 +1,58 @@
+name: Ivory partition and object checks
+on:
+  push:
+    branches: [iv-verify-*]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq flex bison uuid-dev libreadline-dev libicu-dev
+        ./configure --prefix="$PWD/inst" --with-uuid=e2fs CFLAGS="-O0" >configure.log
+        make -sj4 >compile.log 2>&1 || { tail -80 compile.log; exit 1; }
+        make -s install
+        make -s -C contrib/amcheck install
+        make -s -C src/tools/pg_bsd_indent
+        echo "$PWD/inst/bin" >> "$GITHUB_PATH"
+    - run: |
+        initdb -D /tmp/iv -m oracle -E UTF8
+        pg_ctl -D /tmp/iv -l /tmp/iv.log start
+        psql -X -a -p 1521 postgres <<'SQL'
+        show ivorysql.compatible_mode;
+        CREATE TYPE order_num AS OBJECT (n integer, ORDER MEMBER FUNCTION cmp(other order_num) RETURN NUMBER);
+        /
+        CREATE TABLE p2 (id int) PARTITION BY RANGE(id);
+        CREATE TABLE p2_c1 PARTITION OF p2 FOR VALUES FROM (0) TO (100);
+        CREATE UNIQUE INDEX p2_c1_idx ON p2_c1(id);
+        ALTER INDEX p2_c1_idx UNUSABLE;
+        INSERT INTO p2_c1 VALUES (10),(10);
+        CREATE UNIQUE INDEX p2_idx ON p2(id);
+        SELECT inhrelid::regclass, inhparent::regclass, c.indisunusable, p.indisvalid FROM pg_inherits i JOIN pg_index c ON c.indexrelid=i.inhrelid JOIN pg_index p ON p.indexrelid=i.inhparent;
+        CREATE TABLE audit_left (id int);
+        INSERT INTO audit_left VALUES (10);
+        EXPLAIN (COSTS OFF) SELECT count(*) FROM audit_left l LEFT JOIN p2 r ON r.id=l.id;
+        SELECT count(*) FROM audit_left l LEFT JOIN p2 r ON r.id=l.id;
+        SELECT count(r.id) FROM audit_left l LEFT JOIN p2 r ON r.id=l.id;
+        CREATE TABLE pp (id int primary key) PARTITION BY RANGE(id);
+        CREATE TABLE cc (id int primary key);
+        ALTER INDEX cc_pkey UNUSABLE;
+        INSERT INTO cc VALUES (1),(1);
+        ALTER TABLE pp ATTACH PARTITION cc FOR VALUES FROM (0) TO (10);
+        SELECT * FROM pp;
+        CREATE TABLE q (id int, note text INVISIBLE) PARTITION BY RANGE(id);
+        CREATE TABLE qa PARTITION OF q FOR VALUES FROM (0) TO (100);
+        INSERT INTO q (id,note) VALUES (1,'a'),(60,'b');
+        ALTER TABLE q SPLIT PARTITION qa INTO (PARTITION lo FOR VALUES FROM (0) TO (50), PARTITION hi FOR VALUES FROM (50) TO (100));
+        SELECT * FROM lo;
+        ALTER TABLE q MERGE PARTITIONS (lo,hi) INTO qab;
+        SELECT * FROM qab;
+        SQL
+        pg_ctl -D /tmp/iv stop
+
