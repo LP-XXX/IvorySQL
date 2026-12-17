@@ -69,6 +69,8 @@ ora_deref_internal(PG_FUNCTION_ARGS)
 	StringInfoData sql;
 	Oid		argtypes[1] = {INT8OID};
 	Datum		values[1];
+	SPIPlanPtr	plan;
+	bool		save_case_switch = enable_case_switch;
 	int			spiResult;
 	Datum		result;
 	HeapTupleHeader output;
@@ -147,8 +149,25 @@ ora_deref_internal(PG_FUNCTION_ARGS)
 	values[0] = Int64GetDatum(rowNo);
 	if (SPI_connect() != SPI_OK_CONNECT)
 		elog(ERROR, "SPI_connect failed while dereferencing object");
-	spiResult = SPI_execute_with_args(sql.data, 1, argtypes, values,
-									 NULL, true, 1);
+	/*
+	 * The generated type, schema and table names already have their catalog
+	 * spelling.  Do not case-switch quoted identifiers a second time.  Limit
+	 * this to preparing the internal query so execution (including any row
+	 * security policies) sees the caller's normal settings.
+	 */
+	PG_TRY();
+	{
+		enable_case_switch = false;
+		plan = SPI_prepare(sql.data, 1, argtypes);
+	}
+	PG_FINALLY();
+	{
+		enable_case_switch = save_case_switch;
+	}
+	PG_END_TRY();
+	if (plan == NULL)
+		elog(ERROR, "could not prepare object table lookup");
+	spiResult = SPI_execute_plan(plan, values, NULL, true, 1);
 	if (spiResult != SPI_OK_SELECT)
 		elog(ERROR, "could not query object table while dereferencing");
 	if (SPI_processed == 0)
