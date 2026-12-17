@@ -1,12 +1,12 @@
 /*-------------------------------------------------------------------------
  * Copyright 2025 IvorySQL Global Development Team
- * 
+ *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
- * 
+ *
  *     http://www.apache.org/licenses/LICENSE-2.0
- * 
+ *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -64,42 +64,43 @@
 #include "parser/parse_type.h"
 
 static void handle_package_proper(List *proper, bool *define_invok,
-							char **access_source, bool *use_collation);
+								  char **access_source, bool *use_collation);
 static ObjectAddress CreatePackage_internal(const char *pkgname,
-										Oid namespaceid, Oid pkgowner,
-										const char *pkgsrc,
-										bool replace, bool define_invok,
-										bool editable, const char *access_source,
-										bool use_collation, Oid typeOid,
-										bool instantiable, bool final,
-										const char *mapMethod,
-										const char *orderMethod);
+											Oid namespaceid, Oid pkgowner,
+											const char *pkgsrc,
+											bool replace, bool define_invok,
+											bool editable, const char *access_source,
+											bool use_collation, Oid typeOid,
+											bool instantiable, bool final,
+											const char *mapMethod,
+											const char *orderMethod);
 static ObjectAddress CreatePackageBody_internal(const char *pkgname,
-										Oid namespaceid, const char *bodysrc,
-											bool replace, PackageBodyEdition edition);
+												Oid namespaceid, const char *bodysrc,
+												bool replace, PackageBodyEdition edition);
 static bool package_source_nochange(HeapTuple tuple, const char *src,
 									bool define_invok, const char *access_source,
 									bool use_collation, Oid typeOid,
 									bool instantiable, bool final,
 									const char *mapMethod,
 									const char *orderMethod);
+
 /*
  * handle package proper
  */
 static void
 handle_package_proper(List *proper, bool *define_invok,
-							char **access_source, bool *use_collation)
+					  char **access_source, bool *use_collation)
 {
-	ListCell *lc;
-	bool has_invok_proper = false;
-	bool has_access_source = false;
-	bool has_default_collation = false;
+	ListCell   *lc;
+	bool		has_invok_proper = false;
+	bool		has_access_source = false;
+	bool		has_default_collation = false;
 
 	if (proper == NIL)
 		return;
-	foreach (lc, proper)
+	foreach(lc, proper)
 	{
-		DefElem *def = (DefElem *) lfirst(lc);
+		DefElem    *def = (DefElem *) lfirst(lc);
 
 		if (nodeTag(def) == T_DefElem)
 		{
@@ -135,7 +136,7 @@ handle_package_proper(List *proper, bool *define_invok,
 		}
 		else
 			elog(ERROR, "unrecognized node type: %d",
-					 (int) nodeTag(def));
+				 (int) nodeTag(def));
 	}
 	return;
 }
@@ -145,13 +146,13 @@ handle_package_proper(List *proper, bool *define_invok,
  */
 static ObjectAddress
 CreatePackage_internal(const char *pkgname,
-					Oid namespaceId, Oid pkgowner,
-					const char *pkgsrc,
-					bool replace, bool define_invok,
-					bool editable, const char *access_source,
-					bool use_collation, Oid typeOid,
-					bool instantiable, bool final,
-					const char *mapMethod, const char *orderMethod)
+					   Oid namespaceId, Oid pkgowner,
+					   const char *pkgsrc,
+					   bool replace, bool define_invok,
+					   bool editable, const char *access_source,
+					   bool use_collation, Oid typeOid,
+					   bool instantiable, bool final,
+					   const char *mapMethod, const char *orderMethod)
 {
 	Relation	rel;
 	HeapTuple	tup;
@@ -230,7 +231,7 @@ CreatePackage_internal(const char *pkgname,
 		/* doesn't allow to replace editable if it has define */
 		if (editable != oldpkg->editable)
 			elog(ERROR, "A CREATE OR REPLACE command may not change the EDITIONABLE "
-						"property of an existing object");
+				 "property of an existing object");
 
 		if (!pg_package_ownercheck(oldpkg->oid, pkgowner))
 			aclcheck_error(ACLCHECK_NOT_OWNER, OBJECT_PACKAGE,
@@ -243,9 +244,9 @@ CreatePackage_internal(const char *pkgname,
 							pkgname)));
 
 		if (package_source_nochange(oldtup, pkgsrc, define_invok,
-								access_source, use_collation, typeOid,
-								instantiable, final,
-								mapMethod, orderMethod))
+									access_source, use_collation, typeOid,
+									instantiable, final,
+									mapMethod, orderMethod))
 		{
 			myself.classId = PackageRelationId;
 			myself.objectId = oldpkg->oid;
@@ -255,6 +256,7 @@ CreatePackage_internal(const char *pkgname,
 
 			return myself;
 		}
+
 		/*
 		 * Do not change existing ownership or permissions, either.  Note
 		 * dependency-update code below has to agree with this decision.
@@ -279,7 +281,7 @@ CreatePackage_internal(const char *pkgname,
 	else
 	{
 		/* Creating a new package */
-		Oid newOid;
+		Oid			newOid;
 
 		/* First, get default permissions and set up pkgacl */
 		pkgacl = get_user_default_acl(OBJECT_PACKAGE, pkgowner,
@@ -318,11 +320,11 @@ CreatePackage_internal(const char *pkgname,
 
 	/* dependency on implementation language */
 	ObjectAddressSet(referenced, LanguageRelationId,
-		get_language_oid("plisql", false));
+					 get_language_oid("plisql", false));
 	add_exact_object_address(&referenced, addrs);
 
 	record_object_address_dependencies(&myself, addrs,
-			DEPENDENCY_NORMAL);
+									   DEPENDENCY_NORMAL);
 	free_object_addresses(addrs);
 
 	/* An object method namespace is an implementation detail of its type. */
@@ -335,7 +337,7 @@ CreatePackage_internal(const char *pkgname,
 	/* dependency on owner */
 	if (!is_update)
 		recordDependencyOnOwner(PackageRelationId,
-			packageoid, pkgowner);
+								packageoid, pkgowner);
 
 	/* dependency on any roles mentioned in ACL */
 	if (!is_update)
@@ -354,9 +356,8 @@ CreatePackage_internal(const char *pkgname,
 	CommandCounterIncrement();
 
 	/*
-	 * pg_dump doesn't know the order of packages
-	 * so when we restore package, we doesn't check its
-	 * body and allow it to catalog
+	 * pg_dump doesn't know the order of packages so when we restore package,
+	 * we doesn't check its body and allow it to catalog
 	 */
 	if (check_function_bodies)
 		ValidatroPackage(packageoid, false);
@@ -371,8 +372,8 @@ CreatePackage_internal(const char *pkgname,
  */
 static ObjectAddress
 CreatePackageBody_internal(const char *pkgname,
-									Oid namespaceid, const char *bodysrc,
-									bool replace, PackageBodyEdition edition)
+						   Oid namespaceid, const char *bodysrc,
+						   bool replace, PackageBodyEdition edition)
 {
 	Relation	rel;
 	HeapTuple	tup;
@@ -389,7 +390,7 @@ CreatePackageBody_internal(const char *pkgname,
 	ObjectAddress myself,
 				referenced;
 	Oid			bodyid;
-	Form_pg_package  pkgForm;
+	Form_pg_package pkgForm;
 	Form_pg_package_body pkgbodyForm;
 	bool		pkg_editable;
 
@@ -414,13 +415,14 @@ CreatePackageBody_internal(const char *pkgname,
 	if (edition != PACKAGE_BODY_EDITION_INHERIT &&
 		pkg_editable != (edition == PACKAGE_BODY_EDITIONABLE))
 		elog(ERROR, "The EDITIONABLE property of a TYPE or PACKAGE specification and its"
-					" body must match");
-    /*
-     * Permission check: must own package or superuser
-     */
+			 " body must match");
+
+	/*
+	 * Permission check: must own package or superuser
+	 */
 	if (!pg_package_ownercheck(pkgOid, GetUserId()))
 		aclcheck_error(ACLCHECK_NOT_OWNER, OBJECT_PACKAGE_BODY,
-					pkgname);
+					   pkgname);
 
 	/*
 	 * All seems OK; prepare the data to be inserted into sys_package_body.
@@ -444,15 +446,15 @@ CreatePackageBody_internal(const char *pkgname,
 
 	if (HeapTupleIsValid(oldtup))
 	{
-		Datum bodydatum;
-		bool isnull;
-		char *sbodysrc;
+		Datum		bodydatum;
+		bool		isnull;
+		char	   *sbodysrc;
 
 		if (!replace)
 			elog(ERROR, "package \"%s\" body already exists", pkgname);
 
 		bodydatum = SysCacheGetAttr(PKGBODYOID, oldtup,
-								  Anum_pg_package_body_bodysrc, &isnull);
+									Anum_pg_package_body_bodysrc, &isnull);
 		Assert(!isnull);
 
 		sbodysrc = TextDatumGetCString(bodydatum);
@@ -486,7 +488,7 @@ CreatePackageBody_internal(const char *pkgname,
 	else
 	{
 		/* Creating a new package body */
-		Oid newOid;
+		Oid			newOid;
 
 		newOid = GetNewOidWithIndex(rel, PackageBodyObjectIndexId,
 									Anum_pg_package_body_oid);
@@ -531,9 +533,8 @@ CreatePackageBody_internal(const char *pkgname,
 	CommandCounterIncrement();
 
 	/*
-	 * pg_dump doesn't know the order of packages
-	 * so when we restore package, we don't check its
-	 * body and allow it to catalog
+	 * pg_dump doesn't know the order of packages so when we restore package,
+	 * we don't check its body and allow it to catalog
 	 */
 	if (check_function_bodies)
 		ValidatroPackage(bodyid, true);
@@ -549,15 +550,15 @@ CreatePackageBody_internal(const char *pkgname,
  */
 static bool
 package_source_nochange(HeapTuple tuple, const char *src,
-								bool define_invok, const char *access_source,
-								bool use_collation, Oid typeOid,
-								bool instantiable, bool final,
-								const char *mapMethod,
-								const char *orderMethod)
+						bool define_invok, const char *access_source,
+						bool use_collation, Oid typeOid,
+						bool instantiable, bool final,
+						const char *mapMethod,
+						const char *orderMethod)
 {
-	char *ssrc;
-	char *saccess_source;
-	bool isnull;
+	char	   *ssrc;
+	char	   *saccess_source;
+	bool		isnull;
 	Form_pg_package pkgStruct = (Form_pg_package) GETSTRUCT(tuple);
 	Datum		pkgdatum;
 
@@ -578,7 +579,7 @@ package_source_nochange(HeapTuple tuple, const char *src,
 		return false;
 
 	pkgdatum = SysCacheGetAttr(PKGOID, tuple,
-								  Anum_pg_package_pkgsrc, &isnull);
+							   Anum_pg_package_pkgsrc, &isnull);
 	if (isnull)
 		elog(ERROR, "null pkgsrc");
 
@@ -591,7 +592,7 @@ package_source_nochange(HeapTuple tuple, const char *src,
 
 	pfree(ssrc);
 	pkgdatum = SysCacheGetAttr(PKGOID, tuple,
-								Anum_pg_package_accesssource, &isnull);
+							   Anum_pg_package_accesssource, &isnull);
 	if (isnull)
 	{
 		if (access_source != NULL)
@@ -619,18 +620,18 @@ package_source_nochange(HeapTuple tuple, const char *src,
  * create a package
  */
 ObjectAddress
-CreatePackage(CreatePackageStmt *stmt)
+CreatePackage(CreatePackageStmt * stmt)
 {
 	char	   *pkgname;
 	Oid			namespaceId;
 	AclResult	aclresult;
 	HeapTuple	languageTuple;
-	char		*language = "plisql";
+	char	   *language = "plisql";
 	Oid			languageOid;
 	Form_pg_language languageStruct;
 	bool		define_invok = true;
 	bool		use_collation = false;
-	char		*access_source = NULL;
+	char	   *access_source = NULL;
 	Oid			ownerId;
 
 	ownerId = GetUserId();
@@ -686,26 +687,26 @@ CreatePackage(CreatePackageStmt *stmt)
 	handle_package_proper(stmt->propers, &define_invok, &access_source, &use_collation);
 
 	return CreatePackage_internal(pkgname,
-								namespaceId,
-								ownerId,
-								stmt->pkgsrc,
-								stmt->replace,
-								define_invok,
-								stmt->editable,
-								access_source,
-								use_collation,
-								InvalidOid,
-								true,
-								true,
-								NULL,
-								NULL);
+								  namespaceId,
+								  ownerId,
+								  stmt->pkgsrc,
+								  stmt->replace,
+								  define_invok,
+								  stmt->editable,
+								  access_source,
+								  use_collation,
+								  InvalidOid,
+								  true,
+								  true,
+								  NULL,
+								  NULL);
 }
 
 /*
  * create a package body
  */
 ObjectAddress
-CreatePackageBody(CreatePackageBodyStmt *stmt)
+CreatePackageBody(CreatePackageBodyStmt * stmt)
 {
 	char	   *pkgname;
 	Oid			namespaceId;
@@ -719,13 +720,13 @@ CreatePackageBody(CreatePackageBodyStmt *stmt)
 	aclresult = object_aclcheck(NamespaceRelationId, namespaceId, GetUserId(), ACL_CREATE);
 	if (aclresult != ACLCHECK_OK)
 		aclcheck_error(aclresult, OBJECT_SCHEMA,
-					get_namespace_name(namespaceId));
+					   get_namespace_name(namespaceId));
 
 	return CreatePackageBody_internal(pkgname,
-									namespaceId,
-									stmt->bodysrc,
-									stmt->replace,
-									stmt->edition);
+									  namespaceId,
+									  stmt->bodysrc,
+									  stmt->replace,
+									  stmt->edition);
 }
 
 static void
@@ -996,7 +997,7 @@ GetObjectTypePackageOid(Oid typeOid, bool missing_ok)
 }
 
 ObjectAddress
-CreateObjectTypeBody(CreateTypeBodyStmt *stmt)
+CreateObjectTypeBody(CreateTypeBodyStmt * stmt)
 {
 	TypeName   *typeName = makeTypeNameFromNameList(stmt->typeName);
 	Oid			typeOid = typenameTypeId(NULL, typeName);
@@ -1017,8 +1018,8 @@ CreateObjectTypeBody(CreateTypeBodyStmt *stmt)
 	(void) GetObjectTypePackageOid(typeOid, false);
 
 	address = CreatePackageBody_internal(NameStr(typeForm->typname),
-									 typeForm->typnamespace,
-									 stmt->body, stmt->replace, true);
+										 typeForm->typnamespace,
+										 stmt->body, stmt->replace, true);
 	ReleaseSysCache(typeTuple);
 	return address;
 }
@@ -1071,11 +1072,11 @@ GetObjectTypeComparisonMethod(Oid typeOid, bool *isOrder)
  * alter a package
  */
 ObjectAddress
-AlterPackage(AlterPackageStmt *stmt)
+AlterPackage(AlterPackageStmt * stmt)
 {
-	Oid pkgoid;
-	HeapTuple tup;
-	Relation rel;
+	Oid			pkgoid;
+	HeapTuple	tup;
+	Relation	rel;
 	ObjectAddress address;
 
 	rel = table_open(PackageRelationId, RowExclusiveLock);
@@ -1105,7 +1106,7 @@ AlterPackage(AlterPackageStmt *stmt)
 				repl_val[Anum_pg_package_editable - 1] = CharGetDatum(stmt->editable);
 				repl_null[Anum_pg_package_editable - 1] = false;
 				tup = heap_modify_tuple(tup, RelationGetDescr(rel),
-								repl_val, repl_null, repl_repl);
+										repl_val, repl_null, repl_repl);
 				CatalogTupleUpdate(rel, &tup->t_self, tup);
 				InvokeObjectPostAlterHook(PackageRelationId, pkgoid, 0);
 			}
@@ -1114,7 +1115,7 @@ AlterPackage(AlterPackageStmt *stmt)
 		case alter_compile_package:
 		case alter_compile_specification:
 			{
-				Oid bodyid;
+				Oid			bodyid;
 
 				/* like create or replace package */
 				CacheInvalidateHeapTuple(rel, tup, NULL);
@@ -1132,9 +1133,9 @@ AlterPackage(AlterPackageStmt *stmt)
 		case alter_compile_body:
 			/* like create or replace package body */
 			{
-				HeapTuple bodytup;
-				Relation bodyrel;
-				Oid bodyid;
+				HeapTuple	bodytup;
+				Relation	bodyrel;
+				Oid			bodyid;
 
 				bodyrel = table_open(PackageBodyRelationId, RowExclusiveLock);
 				bodytup = SearchSysCacheCopy1(PKGBODYPKGOID, ObjectIdGetDatum(pkgoid));
@@ -1175,10 +1176,10 @@ AlterPackage(AlterPackageStmt *stmt)
 Oid
 LookupPackageByNames(List *pkgname, bool missing_ok)
 {
-	char *schemaname;
-	char *p_name;
-	Oid namespaceId;
-	Oid pkgOid;
+	char	   *schemaname;
+	char	   *p_name;
+	Oid			namespaceId;
+	Oid			pkgOid;
 
 	/* deconstruct the name list */
 	DeconstructQualifiedName(pkgname, &schemaname, &p_name);
@@ -1192,7 +1193,7 @@ LookupPackageByNames(List *pkgname, bool missing_ok)
 		pkgOid = get_package_pkgid(p_name, namespaceId);
 	}
 	else
-		pkgOid =  PkgnameGetPkgid(p_name);
+		pkgOid = PkgnameGetPkgid(p_name);
 
 	if (!OidIsValid(pkgOid) && !missing_ok)
 		ereport(ERROR,
@@ -1209,10 +1210,10 @@ LookupPackageByNames(List *pkgname, bool missing_ok)
 Oid
 LookupPackageBodyByNames(List *pkgname, bool missing_ok)
 {
-	Oid pkgOid;
-	Oid bodyOid;
-	char *schemaname;
-	char *p_name;
+	Oid			pkgOid;
+	Oid			bodyOid;
+	char	   *schemaname;
+	char	   *p_name;
 
 	pkgOid = LookupPackageByNames(pkgname, missing_ok);
 
@@ -1222,7 +1223,7 @@ LookupPackageBodyByNames(List *pkgname, bool missing_ok)
 	DeconstructQualifiedName(pkgname, &schemaname, &p_name);
 
 	bodyOid = GetSysCacheOid1(PKGBODYPKGOID, Anum_pg_package_body_oid,
-						   ObjectIdGetDatum(pkgOid));
+							  ObjectIdGetDatum(pkgOid));
 
 	if (!OidIsValid(bodyOid) && !missing_ok)
 		ereport(ERROR,
@@ -1278,8 +1279,8 @@ pg_package_ownercheck(Oid pkgid, Oid roleid)
 bool
 pg_packagebody_ownercheck(Oid bodyid, Oid roleid)
 {
-	Oid pkgOid;
-	HeapTuple tuple;
+	Oid			pkgOid;
+	HeapTuple	tuple;
 
 	if (superuser_arg(roleid))
 		return true;
@@ -1318,9 +1319,9 @@ DropPackageById(Oid pkgid)
 	ReleaseSysCache(tup);
 
 	/*
-	 * we should remove package cache here, because syscache invalid
-	 * function only set package cache invalid and doesn't drop it
-	 * we do this, so shat only release memory
+	 * we should remove package cache here, because syscache invalid function
+	 * only set package cache invalid and doesn't drop it we do this, so shat
+	 * only release memory
 	 */
 	FreePackageCache(&pkgid);
 
@@ -1352,10 +1353,9 @@ DropPackageBodyById(Oid bodyid)
 	ReleaseSysCache(tup);
 
 	/*
-	 * we should remove package cache here, because syscache invalid
-	 * function only set package cache invalid and doesn't drop it
-	 * we do this, so shat when we drop a package body, its package
-	 * should reinit.
+	 * we should remove package cache here, because syscache invalid function
+	 * only set package cache invalid and doesn't drop it we do this, so shat
+	 * when we drop a package body, its package should reinit.
 	 */
 	FreePackageCache(&pkey);
 
@@ -1370,7 +1370,7 @@ DropPackageBodyById(Oid bodyid)
 void
 get_package_nameinfo(Oid pkgid, char **pkgname, char **schema)
 {
-	HeapTuple tup;
+	HeapTuple	tup;
 	Form_pg_package pkg_Form;
 
 	if (pkgname)
@@ -1399,12 +1399,12 @@ get_package_nameinfo(Oid pkgid, char **pkgname, char **schema)
 /*
  * get package name
  */
-char*
+char *
 get_package_name(Oid pkgid)
 {
-	HeapTuple tup;
+	HeapTuple	tup;
 	Form_pg_package pkg_Form;
-	char *pkgname;
+	char	   *pkgname;
 
 	if (!OidIsValid(pkgid))
 		elog(ERROR, "invalid package oid %u", pkgid);
@@ -1428,9 +1428,9 @@ get_package_name(Oid pkgid)
 void
 get_package_nameinfo_bybodyid(Oid bodyid, char **pkgname, char **schema)
 {
-	HeapTuple tup;
+	HeapTuple	tup;
 	Form_pg_package_body body_Form;
-	Oid	pkgid;
+	Oid			pkgid;
 
 	if (pkgname)
 		*pkgname = NULL;
@@ -1458,9 +1458,9 @@ get_package_nameinfo_bybodyid(Oid bodyid, char **pkgname, char **schema)
 Oid
 get_package_namespace(Oid pkgid)
 {
-	HeapTuple tup;
+	HeapTuple	tup;
 	Form_pg_package pkg_Form;
-	Oid	namespaceId;
+	Oid			namespaceId;
 
 	if (!OidIsValid(pkgid))
 		elog(ERROR, "invalid package oid %u", pkgid);
@@ -1483,8 +1483,8 @@ get_package_namespace(Oid pkgid)
 Oid
 get_package_bodyid(Oid pkgoid, bool miss_ok)
 {
-	HeapTuple tup;
-	Oid bodyid;
+	HeapTuple	tup;
+	Oid			bodyid;
 
 	if (!OidIsValid(pkgoid))
 		elog(ERROR, "invalid package oid %u", pkgoid);
@@ -1551,21 +1551,21 @@ get_functup_bytypenames(Oid namespaceid,
 						Datum allParametertypes)
 {
 	CatCList   *catlist;
-	int 		i;
-	int 		n_match = 0;
+	int			i;
+	int			n_match = 0;
 	Oid			func_oid = InvalidOid;
-	Oid			*all_param_proargtypes = NULL;
+	Oid		   *all_param_proargtypes = NULL;
 	int			n_all_param_types;
 	int			n_param_typenames;
-	Datum		*p_elems;
-	char		**param_argtypenames = NULL;
+	Datum	   *p_elems;
+	char	  **param_argtypenames = NULL;
 	HeapTuple	tuple;
 
 	Assert(typenames != PointerGetDatum(NULL));
 
 	deconstruct_array(DatumGetArrayTypeP(typenames),
-							TEXTOID, -1, false, 'i',
-							&p_elems, NULL, &n_param_typenames);
+					  TEXTOID, -1, false, 'i',
+					  &p_elems, NULL, &n_param_typenames);
 	param_argtypenames = (char **) palloc(sizeof(char *) * n_param_typenames);
 	for (i = 0; i < n_param_typenames; i++)
 		param_argtypenames[i] = TextDatumGetCString(p_elems[i]);
@@ -1592,13 +1592,13 @@ get_functup_bytypenames(Oid namespaceid,
 	{
 		HeapTuple	proctup = &catlist->members[i]->tuple;
 		Form_pg_proc procform = (Form_pg_proc) GETSTRUCT(proctup);
-		Oid 	   *proargtypes = procform->proargtypes.values;
-		int 		pronargs = procform->pronargs;
+		Oid		   *proargtypes = procform->proargtypes.values;
+		int			pronargs = procform->pronargs;
 		Datum		argtypedatum;
-		char		**argtypenames = NULL;
+		char	  **argtypenames = NULL;
 		Datum		proallargtypes;
 		bool		isNull;
-		Oid 	   *all_proargtypes = NULL;
+		Oid		   *all_proargtypes = NULL;
 		int			all_pronargs;
 		Datum	   *elems;
 		int			n_all_nelems;
@@ -1611,15 +1611,15 @@ get_functup_bytypenames(Oid namespaceid,
 			continue;
 
 		argtypedatum = SysCacheGetAttr(PROCNAMEARGSNSP, proctup,
-									Anum_pg_proc_protypenames,
-									&isNull);
+									   Anum_pg_proc_protypenames,
+									   &isNull);
 		if (isNull)
 			continue;
 		else
 		{
 			deconstruct_array(DatumGetArrayTypeP(argtypedatum),
-							TEXTOID, -1, false, 'i',
-							&elems, NULL, &n_all_nelems);
+							  TEXTOID, -1, false, 'i',
+							  &elems, NULL, &n_all_nelems);
 
 			/* all typenames not match */
 			if (n_all_nelems != n_param_typenames)
