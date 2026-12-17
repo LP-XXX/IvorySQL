@@ -21,6 +21,15 @@ jobs:
         make -s -C contrib/amcheck install
         make -s -C src/tools/pg_bsd_indent
         echo "$PWD/inst/bin" >> "$GITHUB_PATH"
+    - name: Check formatting
+      id: fmt
+      continue-on-error: true
+      run: |
+        export PGTYPEDEFS=$PWD/src/tools/pgindent/typedefs.list PGINDENT=$PWD/src/tools/pg_bsd_indent/pg_bsd_indent
+        files="src/backend/commands/packagecmds.c src/backend/commands/tablecmds.c src/backend/commands/indexcmds.c"
+        src/tools/pgindent/pgindent --diff $files >indent.diff
+        head -100 indent.diff
+        src/tools/pgindent/pgindent --check $files
     - run: |
         initdb -D /tmp/iv -m oracle -E UTF8
         pg_ctl -D /tmp/iv -l /tmp/iv.log start
@@ -55,4 +64,18 @@ jobs:
         SELECT * FROM qab;
         SQL
         pg_ctl -D /tmp/iv stop
+    - name: Regression output
+      run: |
+        make -s -j4 oracle-check-tests TESTS="test_setup create_type alter_index partition_split partition_merge" >reg.log 2>&1 || tail -60 reg.log
+        head -300 src/oracle_test/regress/regression.diffs || true
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: results
+        path: |
+          indent.diff
+          reg.log
+          src/oracle_test/regress/regression.diffs
+          src/oracle_test/regress/results/*.out
+          tmp_install/log/*.log
 
