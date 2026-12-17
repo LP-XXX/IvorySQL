@@ -1,0 +1,39 @@
+name: Ivory targeted checks
+on:
+  push:
+    branches: [iv-verify-*]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq flex bison uuid-dev libreadline-dev libicu-dev libipc-run-perl
+        ./configure --enable-tap-tests --prefix="$PWD/inst" --with-uuid=e2fs CFLAGS="-O0" >configure.log
+        make -sj4 >compile.log 2>&1 || { tail -80 compile.log; exit 1; }
+        make -s install
+        make -s -C contrib/amcheck install
+        make -s -C src/tools/pg_bsd_indent
+        echo "$PWD/inst/bin" >> "$GITHUB_PATH"
+    - name: Regression
+      run: |
+        make -sj4 -C contrib/ivorysql_ora oracle-check ORA_REGRESS= PROVE_TESTS=t/001_dbms_scheduler.pl PROVE_FLAGS=-v >reg.log 2>&1 || { tail -100 reg.log; find . -name regression.diffs -size +0 -exec head -120 {} \; ; tail -60 contrib/ivorysql_ora/tmp_check/log/*.log || true; exit 1; }
+        tail -20 reg.log
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: checks
+        path: |
+          world.log
+          format.patch
+          contrib/ivorysql_ora/tmp_check/log/*
+          **/results/ora_datetime.out
+          **/results/ref_type.out
+          reg.log
+          **/regression.diffs
