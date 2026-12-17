@@ -1,0 +1,54 @@
+name: Ivory partition and object checks
+on:
+  push:
+    branches: [iv-verify-*]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq flex bison uuid-dev libreadline-dev libicu-dev
+        ./configure --prefix="$PWD/inst" --with-uuid=e2fs CFLAGS="-O0" >configure.log
+        make -sj4 >compile.log 2>&1 || { tail -80 compile.log; exit 1; }
+        make -s install
+        make -s -C contrib/amcheck install
+        make -s -C src/tools/pg_bsd_indent
+        echo "$PWD/inst/bin" >> "$GITHUB_PATH"
+    - name: Check formatting
+      id: fmt
+      run: |
+        export PGTYPEDEFS=$PWD/src/tools/pgindent/typedefs.list PGINDENT=$PWD/src/tools/pg_bsd_indent/pg_bsd_indent
+        files="src/backend/commands/tablecmds.c"
+        src/tools/pgindent/pgindent --diff $files >indent.diff
+        head -100 indent.diff
+        src/tools/pgindent/pgindent --check $files
+        test ! -s indent.diff
+    - name: Oracle regression including PG controls
+      run: |
+        make -sj4 oracle-check-tests TESTS="test_setup partition_split partition_merge" >reg.log 2>&1 || { tail -60 reg.log; cat src/oracle_test/regress/regression.diffs; exit 1; }
+        tail -12 reg.log
+    - name: PG installcheck-world
+      run: |
+        make -sj4 install-world-bin >install.log 2>&1 || { tail -50 install.log; exit 1; }
+        export PGPORT=55432
+        initdb -D /tmp/pg -m pg -E UTF8 --locale=C.UTF-8
+        pg_ctl -D /tmp/pg -l /tmp/pg.log -o "-p 55432 -F" start
+        make -s installcheck-world >world.log 2>&1 || { tail -40 world.log; find . -name regression.diffs -size +0 -exec head -60 {} \; ; exit 1; }
+        tail -20 world.log
+        pg_ctl -D /tmp/pg stop
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: checks
+        path: |
+          world.log
+          reg.log
+          **/regression.diffs
+
