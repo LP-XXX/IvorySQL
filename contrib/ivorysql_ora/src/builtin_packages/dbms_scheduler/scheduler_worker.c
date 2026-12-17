@@ -32,6 +32,7 @@
 #include "executor/spi.h"
 #include "miscadmin.h"
 #include "nodes/miscnodes.h"
+#include "nodes/params.h"
 #include "parser/parse_type.h"
 #include "pgstat.h"
 #include "postmaster/bgworker.h"
@@ -39,11 +40,13 @@
 #include "storage/ipc.h"
 #include "storage/latch.h"
 #include "storage/proc.h"
+#include "tcop/pquery.h"
 #include "tcop/tcopprot.h"
 #include "utils/builtins.h"
 #include "utils/guc.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
+#include "utils/resowner.h"
 #include "utils/snapmgr.h"
 #include "utils/timeout.h"
 #include "utils/timestamp.h"
@@ -55,28 +58,16 @@ int64		sched_bg_job_id = 0;
 int64		sched_fg_job_id = 0;
 char		sched_job_name[SCHED_MAX_NAME_LEN + 1] = "";
 
-/*
- * sched_execute_job - render and execute a job action through SPI.
- *
- * The caller must be connected to SPI and inside a transaction.  The job
- * text is parsed with the oracle parser regardless of the current session
- * mode; the GUC change is scoped with a GUC nest level so it cannot leak.
- */
-void
-sched_execute_job(SchedJobDef *job)
+/* Both callers have connected to SPI and selected the Oracle parser. */
+static void
+execute_job_action(SchedJobDef *job, bool nonatomic)
 {
-	int			save_nestlevel;
 	const char *sql;
 	int			nparams = 0;
 	Oid		   *paramtypes = NULL;
 	Datum	   *paramvalues = NULL;
 	char	   *paramnulls = NULL;
 	int			rc;
-
-	save_nestlevel = NewGUCNestLevel();
-	(void) set_config_option("ivorysql.compatible_mode", "oracle",
-							 PGC_USERSET, PGC_S_SESSION,
-							 GUC_ACTION_SAVE, true, 0, false);
 
 	if (strcmp(job->job_type, "STORED_PROCEDURE") == 0)
 	{
@@ -156,15 +147,65 @@ sched_execute_job(SchedJobDef *job)
 	else
 		sql = job->job_action;	/* PLSQL_BLOCK: anonymous block text */
 
-	rc = SPI_execute_with_args(sql, nparams, paramtypes, paramvalues,
-							   paramnulls, false, 0);
+	if (nonatomic)
+	{
+		SPIExecuteOptions options = {0};
+
+		options.allow_nonatomic = true;
+		if (nparams > 0)
+		{
+			SPIPlanPtr	plan;
+			int			i;
+
+			/*
+			 * A generated CALL can contain typed placeholders.  Supply their
+			 * types at parse time as SPI_execute_with_args does.  Both the
+			 * unsaved plan and the parameter values live in the non-atomic
+			 * SPI connection's memory until SPI_finish, across transactions.
+			 */
+			plan = SPI_prepare(sql, nparams, paramtypes);
+			if (plan == NULL)
+				elog(ERROR, "SPI_prepare failed: %s",
+					 SPI_result_code_string(SPI_result));
+			options.params = makeParamList(nparams);
+			for (i = 0; i < nparams; i++)
+			{
+				ParamExternData *param = &options.params->params[i];
+
+				param->ptype = paramtypes[i];
+				param->value = paramvalues[i];
+				param->isnull = (paramnulls[i] == 'n');
+				param->pflags = PARAM_FLAG_CONST;
+			}
+			rc = SPI_execute_plan_extended(plan, &options);
+		}
+		else
+			rc = SPI_execute_extended(sql, &options);
+	}
+	else
+		rc = SPI_execute_with_args(sql, nparams, paramtypes, paramvalues,
+								   paramnulls, false, 0);
 	if (rc < 0)
 		ereport(ERROR,
 				(errcode(ERRCODE_INTERNAL_ERROR),
 				 errmsg("job \"%s\".\"%s\" execution failed: %s",
 						job->job_owner, job->job_name,
 						SPI_result_code_string(rc))));
+}
 
+/*
+ * RUN_JOB in the caller's session remains atomic.  Only here can we use a
+ * transaction-scoped GUC nest level to restore the caller's parser.
+ */
+void
+sched_execute_job(SchedJobDef *job)
+{
+	int			save_nestlevel = NewGUCNestLevel();
+
+	(void) set_config_option("ivorysql.compatible_mode", "oracle",
+							 PGC_USERSET, PGC_S_SESSION,
+							 GUC_ACTION_SAVE, true, 0, false);
+	execute_job_action(job, false);
 	AtEOXact_GUC(true, save_nestlevel);
 }
 
@@ -172,6 +213,68 @@ sched_execute_job(SchedJobDef *job)
  * Background job worker
  * ------------------------------------------------------------------
  */
+
+/*
+ * Supply the outer portal normally provided by the frontend command loop.
+ * SPI runs the actual statements.  Keeping the portal active preserves its
+ * memory during a procedure's COMMIT or ROLLBACK, and lets SPI discard and
+ * recreate the portal snapshot as needed.
+ */
+static void
+worker_execute_job(SchedJobDef *job)
+{
+	Portal		portal;
+
+	Assert(ActivePortal == NULL && PortalContext == NULL);
+	Assert(CurrentResourceOwner == TopTransactionResourceOwner);
+	Assert(CurrentMemoryContext == TopTransactionContext);
+
+	portal = CreateNewPortal();
+	portal->visible = false;
+	PortalDefineQuery(portal, NULL, job->job_action, CMDTAG_UNKNOWN, NIL, NULL);
+	PortalStart(portal, NULL, 0, InvalidSnapshot);
+	MarkPortalActive(portal);
+
+	PG_TRY();
+	{
+		ActivePortal = portal;
+		PortalContext = portal->portalContext;
+		CurrentResourceOwner = portal->resowner;
+		MemoryContextSwitchTo(PortalContext);
+
+		/* The SPI connection's saved context must outlive the first xact. */
+		SPI_connect_ext(SPI_OPT_NONATOMIC);
+		EnsurePortalSnapshotExists();
+		execute_job_action(job, true);
+		SPI_finish();
+
+		/* A final COMMIT or ROLLBACK may have already removed it. */
+		if (portal->portalSnapshot != NULL)
+		{
+			PopActiveSnapshot();
+			portal->portalSnapshot = NULL;
+		}
+	}
+	PG_CATCH();
+	{
+		/* Let the caller's AbortCurrentTransaction clean up SPI and portal. */
+		ActivePortal = NULL;
+		PortalContext = NULL;
+		CurrentResourceOwner = TopTransactionResourceOwner;
+		MemoryContextSwitchTo(TopMemoryContext);
+		MarkPortalFailed(portal);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+
+	/* Restore the current transaction's contexts, not the original ones. */
+	ActivePortal = NULL;
+	PortalContext = NULL;
+	CurrentResourceOwner = TopTransactionResourceOwner;
+	MemoryContextSwitchTo(TopTransactionContext);
+	MarkPortalDone(portal);
+	PortalDrop(portal, false);
+}
 
 /*
  * Execute one transaction's worth of metadata work in the worker.
@@ -298,11 +401,9 @@ SchedulerJobWorkerMain(Datum main_arg)
 
 	start_ts = GetCurrentTimestamp();
 
-	/* Transaction 2: run the job. */
+	/* Run the job, which may end and restart its own transaction. */
 	SetCurrentStatementStartTimestamp();
 	StartTransactionCommand();
-	PushActiveSnapshot(GetTransactionSnapshot());
-	SPI_connect();
 
 	/*
 	 * Bound the run time.  The STATEMENT_TIMEOUT handler is registered by
@@ -312,33 +413,34 @@ SchedulerJobWorkerMain(Datum main_arg)
 	 * be armed here.  Firing it raises an ordinary query cancel, which the
 	 * PG_CATCH below records like any other job failure.
 	 */
-	if (scheduler_job_timeout > 0)
-		enable_timeout_after(STATEMENT_TIMEOUT, scheduler_job_timeout);
-
 	PG_TRY();
 	{
-		sched_execute_job(&def);
-
-		SPI_finish();
-		PopActiveSnapshot();
+		if (scheduler_job_timeout > 0)
+			enable_timeout_after(STATEMENT_TIMEOUT, scheduler_job_timeout);
+		worker_execute_job(&def);
 		CommitTransactionCommand();
+		disable_timeout(STATEMENT_TIMEOUT, false);
+		QueryCancelPending = false;
 	}
 	PG_CATCH();
 	{
-		MemoryContext oldcxt = MemoryContextSwitchTo(TopMemoryContext);
+		/* A pending job timeout must not cancel the outcome update. */
+		disable_timeout(STATEMENT_TIMEOUT, false);
+		QueryCancelPending = false;
+		MemoryContextSwitchTo(TopMemoryContext);
 
 		edata = CopyErrorData();
 		FlushErrorState();
-		MemoryContextSwitchTo(oldcxt);
 
 		AbortCurrentTransaction();
 	}
 	PG_END_TRY();
 
-	if (scheduler_job_timeout > 0)
-		disable_timeout(STATEMENT_TIMEOUT, false);
+	/* A job may have committed a change to the session's parser. */
+	SetConfigOption("ivorysql.compatible_mode", "oracle",
+					PGC_USERSET, PGC_S_SESSION);
 
-	/* Transaction 3: record the outcome. */
+	/* Record the outcome in a separate transaction. */
 	if (edata == NULL)
 		worker_finish_log(&args, true, 0, NULL, start_ts, &def);
 	else
