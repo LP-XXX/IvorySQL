@@ -268,10 +268,10 @@ CheckIndexCompatible(Oid oldId,
 	/*
 	 * We don't assess expressions or predicates; assume incompatibility.
 	 * Also, if the index is invalid for any reason, treat it as incompatible.
-	 * Likewise for an index manually disabled via the Oracle-compatible
-	 * ALTER INDEX ... UNUSABLE: reusing its storage as-is (without a
-	 * rebuild) would let the new index inherit stale/incomplete contents
-	 * while appearing fully valid.
+	 * Likewise for an index manually disabled via the Oracle-compatible ALTER
+	 * INDEX ... UNUSABLE: reusing its storage as-is (without a rebuild) would
+	 * let the new index inherit stale/incomplete contents while appearing
+	 * fully valid.
 	 */
 	if (!(heap_attisnull(tuple, Anum_pg_index_indpred, NULL) &&
 		  heap_attisnull(tuple, Anum_pg_index_indexprs, NULL) &&
@@ -788,7 +788,7 @@ DefineIndex(ParseState *pstate,
 		AclResult	aclresult;
 
 		aclresult = object_aclcheck(NamespaceRelationId, namespaceId, root_save_userid,
-										  ACL_CREATE);
+									ACL_CREATE);
 		if (aclresult != ACLCHECK_OK)
 			aclcheck_error(aclresult, OBJECT_SCHEMA,
 						   get_namespace_name(namespaceId));
@@ -820,7 +820,7 @@ DefineIndex(ParseState *pstate,
 		AclResult	aclresult;
 
 		aclresult = object_aclcheck(TableSpaceRelationId, tablespaceId, root_save_userid,
-										   ACL_CREATE);
+									ACL_CREATE);
 		if (aclresult != ACLCHECK_OK)
 			aclcheck_error(aclresult, OBJECT_TABLESPACE,
 						   get_tablespace_name(tablespaceId));
@@ -2907,7 +2907,7 @@ ChooseIndexColumnNames(const List *indexElems)
  */
 void
 ExecOraAlterIndexRebuild(ParseState *pstate,
-						 const OraAlterIndexRebuildStmt *stmt,
+						 const OraAlterIndexRebuildStmt * stmt,
 						 bool isTopLevel)
 {
 	ReindexParams params = {0};
@@ -2959,7 +2959,7 @@ ExecOraAlterIndexRebuild(ParseState *pstate,
 						 errmsg("duplicate PARALLEL option"),
 						 parser_errposition(pstate, opt->location)));
 			has_parallel = true;
-			parallel_degree = intVal(opt->arg);	/* 0 = auto, N >= 1 = explicit */
+			parallel_degree = intVal(opt->arg); /* 0 = auto, N >= 1 = explicit */
 		}
 		else if (strcmp(opt->defname, "noparallel") == 0)
 		{
@@ -2986,32 +2986,31 @@ ExecOraAlterIndexRebuild(ParseState *pstate,
 	/*
 	 * Map Oracle PARALLEL/NOPARALLEL to params.nworkers:
 	 *
-	 *   NOPARALLEL:            nworkers = -1  (force serial)
-	 *   PARALLEL (no degree):  nworkers =  0  (auto, same as plain REBUILD)
-	 *   PARALLEL 1:            nworkers = -1  (force serial)
-	 *                          Oracle PARALLEL 1 = coordinator only, no PX Servers.
-	 *                          PG leader also participates, so 1 total participant
-	 *                          = leader only = serial.  Must use -1 (not 0) to
-	 *                          prevent index_build() from re-running auto estimation
-	 *                          which could launch workers on a large table.
-	 *   PARALLEL N (N >= 2):   nworkers = N-1 background workers
-	 *                          (Oracle: N PX Servers, coordinator idle;
-	 *                           PG: N-1 bg workers + 1 active leader = N total)
-	 *   (not specified):       nworkers =  0  (auto, from {0} initialiser)
+	 * NOPARALLEL:            nworkers = -1  (force serial) PARALLEL (no
+	 * degree):  nworkers =  0  (auto, same as plain REBUILD) PARALLEL 1:
+	 * nworkers = -1  (force serial) Oracle PARALLEL 1 = coordinator only, no
+	 * PX Servers. PG leader also participates, so 1 total participant =
+	 * leader only = serial.  Must use -1 (not 0) to prevent index_build()
+	 * from re-running auto estimation which could launch workers on a large
+	 * table. PARALLEL N (N >= 2):   nworkers = N-1 background workers
+	 * (Oracle: N PX Servers, coordinator idle; PG: N-1 bg workers + 1 active
+	 * leader = N total) (not specified):       nworkers =  0  (auto, from {0}
+	 * initialiser)
 	 */
 	if (has_noparallel)
 		params.nworkers = -1;
 	else if (has_parallel && parallel_degree == 1)
-		params.nworkers = -1;			/* PARALLEL 1 = serial, same as NOPARALLEL */
+		params.nworkers = -1;	/* PARALLEL 1 = serial, same as NOPARALLEL */
 	else if (has_parallel && parallel_degree >= 2)
 		params.nworkers = parallel_degree - 1;
 	/* else: params.nworkers = 0 (auto), already set by {0} initializer */
 
 	/*
-	 * PARALLEL/NOPARALLEL hints are applied via reindex_index() -> index_build()
-	 * for the normal (non-concurrent) rebuild path.  The concurrent rebuild path
-	 * (ONLINE) goes through ReindexRelationConcurrently -> index_concurrently_build(),
-	 * which rebuilds the index in a separate transaction and does not consult
+	 * PARALLEL/NOPARALLEL hints are applied via reindex_index() ->
+	 * index_build() for the normal (non-concurrent) rebuild path.  The
+	 * concurrent rebuild path (ONLINE) goes through
+	 * ReindexRelationConcurrently -> index_concurrently_build(), which
+	 * rebuilds the index in a separate transaction and does not consult
 	 * params->nworkers.  Warn the user so the ignored hint does not cause
 	 * confusion.
 	 */
@@ -3021,9 +3020,9 @@ ExecOraAlterIndexRebuild(ParseState *pstate,
 				 errhint("Online (concurrent) index rebuild determines parallelism automatically.")));
 
 	/*
-	 * ONLINE -> CONCURRENTLY.
-	 * Like REINDEX CONCURRENTLY, this must run outside a transaction block
-	 * because it commits and starts new transactions internally.
+	 * ONLINE -> CONCURRENTLY. Like REINDEX CONCURRENTLY, this must run
+	 * outside a transaction block because it commits and starts new
+	 * transactions internally.
 	 */
 	if (online)
 		PreventInTransactionBlock(isTopLevel,
@@ -3032,17 +3031,16 @@ ExecOraAlterIndexRebuild(ParseState *pstate,
 	params.options = online ? REINDEXOPT_CONCURRENTLY : 0;
 
 	/*
-	 * Resolve TABLESPACE option.
-	 * Uses the same permission-check logic as ExecReindex().
+	 * Resolve TABLESPACE option. Uses the same permission-check logic as
+	 * ExecReindex().
 	 */
 	if (tablespacename != NULL)
 	{
 		params.tablespaceOid = get_tablespace_oid(tablespacename, false);
 
 		/*
-		 * Check CREATE privilege on the target tablespace, except when
-		 * moving to the database's default tablespace (consistent with
-		 * ExecReindex).
+		 * Check CREATE privilege on the target tablespace, except when moving
+		 * to the database's default tablespace (consistent with ExecReindex).
 		 */
 		if (OidIsValid(params.tablespaceOid) &&
 			params.tablespaceOid != MyDatabaseTableSpace)
@@ -3069,14 +3067,13 @@ ExecOraAlterIndexRebuild(ParseState *pstate,
 		 * REBUILD PARTITION <partition_name>
 		 *
 		 * Oracle-compatible syntax: <partition_name> is the name of the TABLE
-		 * partition, not the name of the index partition.  We search the direct
-		 * children of the parent partitioned index for the child index that
-		 * belongs to the table partition named <partition_name>.
+		 * partition, not the name of the index partition.  We search the
+		 * direct children of the parent partitioned index for the child index
+		 * that belongs to the table partition named <partition_name>.
 		 *
-		 * Locking strategy mirrors ReindexIndex():
-		 *   - concurrent (ONLINE): ShareUpdateExclusiveLock on both the
-		 *     parent index and the leaf partition.
-		 *   - non-concurrent:      AccessExclusiveLock.
+		 * Locking strategy mirrors ReindexIndex(): - concurrent (ONLINE):
+		 * ShareUpdateExclusiveLock on both the parent index and the leaf
+		 * partition. - non-concurrent:      AccessExclusiveLock.
 		 */
 		struct ReindexIndexCallbackState cbstate;
 		LOCKMODE	lockmode;
@@ -3097,11 +3094,11 @@ ExecOraAlterIndexRebuild(ParseState *pstate,
 		 * to avoid deadlocks.
 		 */
 		parentIndexOid = RangeVarGetRelidExtended(
-			stmt->relation,
-			lockmode,
-			0,
-			RangeVarCallbackForReindexIndex,
-			&cbstate);
+												  stmt->relation,
+												  lockmode,
+												  0,
+												  RangeVarCallbackForReindexIndex,
+												  &cbstate);
 
 		if (get_rel_relkind(parentIndexOid) != RELKIND_PARTITIONED_INDEX)
 			ereport(ERROR,
@@ -3114,13 +3111,14 @@ ExecOraAlterIndexRebuild(ParseState *pstate,
 		 * Search the direct children of the partitioned index for the child
 		 * index that belongs to the table partition named <partitionname>.
 		 * For each child index, call IndexGetRelation() to get its heap table
-		 * OID, then compare the table's name with the requested partition name.
+		 * OID, then compare the table's name with the requested partition
+		 * name.
 		 */
 		children = find_inheritance_children(parentIndexOid, lockmode);
 		foreach(lc2, children)
 		{
-			Oid		childOid = lfirst_oid(lc2);
-			Oid		childHeapOid = IndexGetRelation(childOid, true);
+			Oid			childOid = lfirst_oid(lc2);
+			Oid			childHeapOid = IndexGetRelation(childOid, true);
 			char	   *childHeapName;
 
 			if (!OidIsValid(childHeapOid))
@@ -3143,8 +3141,8 @@ ExecOraAlterIndexRebuild(ParseState *pstate,
 
 		/*
 		 * Rebuild the leaf partition.  Enable progress reporting so
-		 * pg_stat_progress_create_index shows the operation, consistent
-		 * with the non-PARTITION path in ReindexIndex().
+		 * pg_stat_progress_create_index shows the operation, consistent with
+		 * the non-PARTITION path in ReindexIndex().
 		 */
 		persistence = get_rel_persistence(partIndexOid);
 		newparams = params;
@@ -3155,8 +3153,8 @@ ExecOraAlterIndexRebuild(ParseState *pstate,
 			/*
 			 * NOTE: the CONCURRENTLY path recovers a manually disabled leaf
 			 * partition too, the same way as the non-PARTITION CONCURRENTLY
-			 * case below -- by swapping in a freshly built index, which
-			 * never had indisunusable set in the first place.
+			 * case below -- by swapping in a freshly built index, which never
+			 * had indisunusable set in the first place.
 			 */
 			ReindexRelationConcurrently(&reindex_stub, partIndexOid, &newparams);
 		}
@@ -3168,31 +3166,30 @@ ExecOraAlterIndexRebuild(ParseState *pstate,
 	{
 		/*
 		 * No PARTITION clause: delegate to ReindexIndex(), which handles
-		 * regular indexes, partitioned indexes (rebuilds all leaf partitions),
-		 * CONCURRENTLY, TABLESPACE, and progress reporting.
+		 * regular indexes, partitioned indexes (rebuilds all leaf
+		 * partitions), CONCURRENTLY, TABLESPACE, and progress reporting.
 		 *
 		 * For the non-CONCURRENTLY case, reindex_index() (see index.c)
-		 * already clears indisunusable as part of its own catalog update
-		 * when it heals a not-valid/not-ready/not-live/unusable index, so
-		 * no further action is needed here.  Calling index_set_unusable()
-		 * again from here would attempt a second update of the same
-		 * pg_index tuple within the same command and error with "tuple
-		 * already updated by self" (or worse, hit a missing-snapshot
-		 * assertion for the CONCURRENTLY/partitioned case, since
-		 * ReindexRelationConcurrently() manages its own multi-transaction
-		 * snapshot lifecycle that has already been torn down by the time
-		 * control returns here).
+		 * already clears indisunusable as part of its own catalog update when
+		 * it heals a not-valid/not-ready/not-live/unusable index, so no
+		 * further action is needed here.  Calling index_set_unusable() again
+		 * from here would attempt a second update of the same pg_index tuple
+		 * within the same command and error with "tuple already updated by
+		 * self" (or worse, hit a missing-snapshot assertion for the
+		 * CONCURRENTLY/partitioned case, since ReindexRelationConcurrently()
+		 * manages its own multi-transaction snapshot lifecycle that has
+		 * already been torn down by the time control returns here).
 		 *
-		 * For the CONCURRENTLY case, there is no equivalent pg_index tuple
-		 * to update: ReindexRelationConcurrently() builds a brand-new index
-		 * and swaps it in for the old one (index_concurrently_create_copy()/
+		 * For the CONCURRENTLY case, there is no equivalent pg_index tuple to
+		 * update: ReindexRelationConcurrently() builds a brand-new index and
+		 * swaps it in for the old one (index_concurrently_create_copy()/
 		 * index_concurrently_swap() in index.c). The new index's pg_index
 		 * tuple is created by index_create() with indisunusable = false, and
-		 * index_concurrently_swap() has no reason to copy the old value
-		 * over. So REBUILD ONLINE recovers a manually disabled index just
-		 * as well as a non-concurrent REBUILD, just via a different
-		 * mechanism (a new usable index taking the old one's place, rather
-		 * than an in-place flag flip).
+		 * index_concurrently_swap() has no reason to copy the old value over.
+		 * So REBUILD ONLINE recovers a manually disabled index just as well
+		 * as a non-concurrent REBUILD, just via a different mechanism (a new
+		 * usable index taking the old one's place, rather than an in-place
+		 * flag flip).
 		 */
 		ReindexIndex(&reindex_stub, &params, isTopLevel);
 	}
@@ -3221,7 +3218,7 @@ ExecOraAlterIndexRebuild(ParseState *pstate,
  * and ALTER INDEX ... REBUILD show up in pg_event_trigger_ddl_commands().
  */
 ObjectAddress
-ExecOraAlterIndexUnusable(ParseState *pstate, const OraAlterIndexUnusableStmt *stmt)
+ExecOraAlterIndexUnusable(ParseState *pstate, const OraAlterIndexUnusableStmt * stmt)
 {
 	ReindexParams params = {0};
 	struct ReindexIndexCallbackState cbstate;
@@ -3235,10 +3232,10 @@ ExecOraAlterIndexUnusable(ParseState *pstate, const OraAlterIndexUnusableStmt *s
 				 errmsg("ALTER INDEX ... UNUSABLE is only available when compatible_db is oracle")));
 
 	/*
-	 * Resolve and lock the index the same way ExecOraAlterIndexRebuild()
-	 * does for its non-CONCURRENTLY path: AccessExclusiveLock on the index,
-	 * with the heap table locked (ShareLock, since REINDEXOPT_CONCURRENTLY
-	 * is not set) and permission-checked by the shared callback.
+	 * Resolve and lock the index the same way ExecOraAlterIndexRebuild() does
+	 * for its non-CONCURRENTLY path: AccessExclusiveLock on the index, with
+	 * the heap table locked (ShareLock, since REINDEXOPT_CONCURRENTLY is not
+	 * set) and permission-checked by the shared callback.
 	 */
 	cbstate.params = params;
 	cbstate.locked_table_oid = InvalidOid;
@@ -3258,14 +3255,13 @@ ExecOraAlterIndexUnusable(ParseState *pstate, const OraAlterIndexUnusableStmt *s
 
 	/*
 	 * Reject indexes belonging to a TOAST relation.  toast_open_indexes()
-	 * (see toast_internals.c) trusts "the valid index" of a toast relation
-	 * to locate out-of-line values; an unusable toast index would still be
+	 * (see toast_internals.c) trusts "the valid index" of a toast relation to
+	 * locate out-of-line values; an unusable toast index would still be
 	 * picked up there (indisvalid is untouched by UNUSABLE) while DML
-	 * silently stops maintaining it, causing lookups for newly-toasted
-	 * values inserted afterward to fail.  There is no documented Oracle
-	 * use case for disabling a toast index, so simply disallow it here
-	 * rather than relying solely on the defense added to
-	 * toast_open_indexes() itself.
+	 * silently stops maintaining it, causing lookups for newly-toasted values
+	 * inserted afterward to fail.  There is no documented Oracle use case for
+	 * disabling a toast index, so simply disallow it here rather than relying
+	 * solely on the defense added to toast_open_indexes() itself.
 	 */
 	if (get_rel_relkind(IndexGetRelation(indexOid, false)) == RELKIND_TOASTVALUE)
 		ereport(ERROR,
@@ -3336,7 +3332,7 @@ ExecReindex(ParseState *pstate, const ReindexStmt *stmt, bool isTopLevel)
 			AclResult	aclresult;
 
 			aclresult = object_aclcheck(TableSpaceRelationId, params.tablespaceOid,
-											   GetUserId(), ACL_CREATE);
+										GetUserId(), ACL_CREATE);
 			if (aclresult != ACLCHECK_OK)
 				aclcheck_error(aclresult, OBJECT_TABLESPACE,
 							   get_tablespace_name(params.tablespaceOid));
@@ -3942,7 +3938,7 @@ ReindexMultipleInternal(const ReindexStmt *stmt, const List *relids, const Reind
 			AclResult	aclresult;
 
 			aclresult = object_aclcheck(TableSpaceRelationId, params->tablespaceOid,
-											   GetUserId(), ACL_CREATE);
+										GetUserId(), ACL_CREATE);
 			if (aclresult != ACLCHECK_OK)
 				aclcheck_error(aclresult, OBJECT_TABLESPACE,
 							   get_tablespace_name(params->tablespaceOid));
